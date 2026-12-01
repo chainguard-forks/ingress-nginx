@@ -55,17 +55,38 @@ func init() {
 }
 
 func TestBuildMirrorLocationsMarksRequests(t *testing.T) {
-	locations := []*ingress.Location{{
+	const mirrorHeader = `proxy_set_header X-Ingress-Nginx-Mirror "1";`
+
+	mirrored := &ingress.Location{
 		Mirror: mirror.Config{
 			Source: "/_mirror-test",
 			Target: "http://127.0.0.1:10246/configuration/backends",
 			Host:   "localhost",
 		},
-	}}
+	}
+	notMirrored := &ingress.Location{
+		Path: "/",
+	}
 
-	result := buildMirrorLocations(locations)
-	if !strings.Contains(result, `proxy_set_header X-Ingress-Nginx-Mirror "1";`) {
-		t.Fatalf("expected mirror location to mark proxied requests, got:\n%s", result)
+	testCases := []struct {
+		name      string
+		locations []*ingress.Location
+		// marked is how often the output sets the header: once for each
+		// mirror location, and never for a location that is not mirrored.
+		marked int
+	}{
+		{"mirror location", []*ingress.Location{mirrored}, 1},
+		{"location without a mirror", []*ingress.Location{notMirrored}, 0},
+		{"mirror location among locations without a mirror", []*ingress.Location{notMirrored, mirrored, notMirrored}, 1},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			result := buildMirrorLocations(testCase.locations)
+			if marked := strings.Count(result, mirrorHeader); marked != testCase.marked {
+				t.Fatalf("expected the header to be set %d time(s), got %d in:\n%s", testCase.marked, marked, result)
+			}
+		})
 	}
 }
 
