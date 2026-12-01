@@ -55,17 +55,67 @@ func init() {
 }
 
 func TestBuildMirrorLocationsMarksRequests(t *testing.T) {
-	locations := []*ingress.Location{{
+	mirrored := &ingress.Location{
 		Mirror: mirror.Config{
 			Source: "/_mirror-test",
 			Target: "http://127.0.0.1:10246/configuration/backends",
 			Host:   "localhost",
 		},
-	}}
+	}
+	// another path with the same mirror
+	sameSource := &ingress.Location{
+		Path:   "/other",
+		Mirror: mirrored.Mirror,
+	}
+	notMirrored := &ingress.Location{
+		Path: "/",
+	}
+	// a mirror location needs a target and a host: each of these two has
+	// only one of them
+	noTarget := &ingress.Location{
+		Mirror: mirror.Config{
+			Source: "/_mirror-no-target",
+			Host:   mirrored.Mirror.Host,
+		},
+	}
+	noHost := &ingress.Location{
+		Mirror: mirror.Config{
+			Source: "/_mirror-no-host",
+			Target: mirrored.Mirror.Target,
+		},
+	}
 
-	result := buildMirrorLocations(locations)
-	if !strings.Contains(result, `proxy_set_header X-Ingress-Nginx-Mirror "1";`) {
-		t.Fatalf("expected mirror location to mark proxied requests, got:\n%s", result)
+	// The header is set inside the block of a mirror location and nowhere
+	// else, so each row's whole output is compared.
+	mirrorLocation := fmt.Sprintf(`location = %q {
+internal;
+proxy_set_header Host %q;
+proxy_set_header X-Ingress-Nginx-Mirror "1";
+proxy_pass %q;
+}
+
+`, mirrored.Mirror.Source, mirrored.Mirror.Host, mirrored.Mirror.Target)
+
+	testCases := []struct {
+		name      string
+		locations []*ingress.Location
+		expected  string
+	}{
+		{"mirror location", []*ingress.Location{mirrored}, mirrorLocation},
+		{"location without a mirror", []*ingress.Location{notMirrored}, ""},
+		{"mirror location among locations without a mirror", []*ingress.Location{notMirrored, mirrored, notMirrored}, mirrorLocation},
+		{"two locations with the same mirror source", []*ingress.Location{mirrored, sameSource}, mirrorLocation},
+		{"mirror source without a target", []*ingress.Location{noTarget}, ""},
+		{"mirror source without a host", []*ingress.Location{noHost}, ""},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			result := buildMirrorLocations(testCase.locations)
+			if result != testCase.expected {
+				t.Fatalf("expected:\n%s\nbut returned:\n%s", testCase.expected, result)
+			}
+		})
 	}
 }
 
