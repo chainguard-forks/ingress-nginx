@@ -229,6 +229,61 @@ describe("Configuration", function()
     end)
   end)
 
+  describe("Mirrored requests to the other /configuration paths", function()
+    local UUID = "2ea8adb5-8ebb-4b14-a79b-0cdcd892e884"
+
+    before_each(function()
+      ngx.var.http_x_ingress_nginx_mirror = "1"
+    end)
+
+    it("rejects POST /configuration/servers without changing certificate dictionaries", function()
+      certificate_servers:set("existing-host", UUID)
+      certificate_data:set(UUID, "pemCertKey")
+      ngx.req.get_body_data = function()
+        return cjson.encode({
+          servers = { ["existing-host"] = "-1", ["new-host"] = UUID },
+          certificates = { [UUID] = "replacement" },
+        })
+      end
+      ngx.var.request_method = "POST"
+      ngx.var.request_uri = "/configuration/servers"
+
+      assert.has_no.errors(configuration.call)
+      assert.same(ngx.HTTP_FORBIDDEN, ngx.status)
+      assert.same(UUID, certificate_servers:get("existing-host"))
+      assert.same(nil, certificate_servers:get("new-host"))
+      assert.same("pemCertKey", certificate_data:get(UUID))
+    end)
+
+    it("rejects POST /configuration/general without changing the shared dictionary", function()
+      local existing_general = cjson.encode({ controllerPodsCount = 1 })
+      ngx.shared.configuration_data:set("general", existing_general)
+      ngx.req.get_body_data = function()
+        return cjson.encode({ controllerPodsCount = 2 })
+      end
+      ngx.var.request_method = "POST"
+      ngx.var.request_uri = "/configuration/general"
+
+      assert.has_no.errors(configuration.call)
+      assert.same(ngx.HTTP_FORBIDDEN, ngx.status)
+      assert.same(existing_general, ngx.shared.configuration_data:get("general"))
+    end)
+
+    it("rejects GET /configuration/certs without sending a certificate", function()
+      certificate_servers:set("existing-host", UUID)
+      certificate_data:set(UUID, "pemCertKey")
+      ngx.req.get_uri_args = function() return { hostname = "existing-host" } end
+      ngx.var.request_method = "GET"
+      ngx.var.request_uri = "/configuration/certs?hostname=existing-host"
+      ngx.var.uri = "/configuration/certs"
+
+      local s = spy.on(ngx, "print")
+      assert.has_no.errors(configuration.call)
+      assert.same(ngx.HTTP_FORBIDDEN, ngx.status)
+      assert.spy(s).was_not_called()
+    end)
+  end)
+
   describe("handle_servers()", function()
     local UUID = "2ea8adb5-8ebb-4b14-a79b-0cdcd892e884"
 
