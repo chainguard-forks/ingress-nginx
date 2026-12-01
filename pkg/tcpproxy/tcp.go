@@ -55,9 +55,23 @@ func (p *TCPProxy) Get(host string) *TCPServer {
 	return p.Default
 }
 
+// getHostname extracts the SNI hostname from a TLS ClientHello. It is a
+// variable so that tests can replace it.
+var getHostname = parser.GetHostname
+
 // Handle reads enough information from the connection to extract the hostname
 // and open a connection to the passthrough server.
 func (p *TCPProxy) Handle(conn net.Conn) {
+	// Handle runs in a goroutine of its own with no other recover, and the
+	// ClientHello parser can panic on malformed input, which would end the
+	// controller. Registered first, this runs last: the deferred Close calls
+	// below still run while the panic unwinds, and a panic in one of them is
+	// recovered here too.
+	defer func() {
+		if r := recover(); r != nil {
+			klog.Warningf("recovered from a panic while handling an SSL passthrough connection from %v: %v", conn.RemoteAddr(), r)
+		}
+	}()
 	defer conn.Close()
 	// See: https://www.ibm.com/docs/en/ztpf/1.1.0.15?topic=sessions-ssl-record-format
 	data := make([]byte, 16384)
@@ -69,7 +83,7 @@ func (p *TCPProxy) Handle(conn net.Conn) {
 	}
 
 	proxy := p.Default
-	hostname, err := parser.GetHostname(data)
+	hostname, err := getHostname(data)
 	if err == nil {
 		klog.V(4).InfoS("TLS Client Hello", "host", hostname)
 		proxy = p.Get(hostname)
