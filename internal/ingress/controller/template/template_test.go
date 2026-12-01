@@ -70,9 +70,18 @@ func TestBuildMirrorLocationsMarksRequests(t *testing.T) {
 	notMirrored := &ingress.Location{
 		Path: "/",
 	}
+	// a mirror location needs a target and a host: each of these two has
+	// only one of them
 	noTarget := &ingress.Location{
 		Mirror: mirror.Config{
 			Source: "/_mirror-no-target",
+			Host:   mirrored.Mirror.Host,
+		},
+	}
+	noHost := &ingress.Location{
+		Mirror: mirror.Config{
+			Source: "/_mirror-no-host",
+			Target: mirrored.Mirror.Target,
 		},
 	}
 
@@ -97,6 +106,7 @@ proxy_pass %q;
 		{"mirror location among locations without a mirror", []*ingress.Location{notMirrored, mirrored, notMirrored}, mirrorLocation},
 		{"two locations with the same mirror source", []*ingress.Location{mirrored, sameSource}, mirrorLocation},
 		{"mirror source without a target", []*ingress.Location{noTarget}, ""},
+		{"mirror source without a host", []*ingress.Location{noHost}, ""},
 	}
 
 	for _, testCase := range testCases {
