@@ -55,8 +55,6 @@ func init() {
 }
 
 func TestBuildMirrorLocationsMarksRequests(t *testing.T) {
-	const mirrorHeader = `proxy_set_header X-Ingress-Nginx-Mirror "1";`
-
 	mirrored := &ingress.Location{
 		Mirror: mirror.Config{
 			Source: "/_mirror-test",
@@ -64,27 +62,48 @@ func TestBuildMirrorLocationsMarksRequests(t *testing.T) {
 			Host:   "localhost",
 		},
 	}
+	// another path with the same mirror
+	sameSource := &ingress.Location{
+		Path:   "/other",
+		Mirror: mirrored.Mirror,
+	}
 	notMirrored := &ingress.Location{
 		Path: "/",
 	}
+	noTarget := &ingress.Location{
+		Mirror: mirror.Config{
+			Source: "/_mirror-no-target",
+		},
+	}
+
+	// The header is set inside the block of a mirror location and nowhere
+	// else, so each row's whole output is compared.
+	mirrorLocation := fmt.Sprintf(`location = %q {
+internal;
+proxy_set_header Host %q;
+proxy_set_header X-Ingress-Nginx-Mirror "1";
+proxy_pass %q;
+}
+
+`, mirrored.Mirror.Source, mirrored.Mirror.Host, mirrored.Mirror.Target)
 
 	testCases := []struct {
 		name      string
 		locations []*ingress.Location
-		// marked is how often the output sets the header: once for each
-		// mirror location, and never for a location that is not mirrored.
-		marked int
+		expected  string
 	}{
-		{"mirror location", []*ingress.Location{mirrored}, 1},
-		{"location without a mirror", []*ingress.Location{notMirrored}, 0},
-		{"mirror location among locations without a mirror", []*ingress.Location{notMirrored, mirrored, notMirrored}, 1},
+		{"mirror location", []*ingress.Location{mirrored}, mirrorLocation},
+		{"location without a mirror", []*ingress.Location{notMirrored}, ""},
+		{"mirror location among locations without a mirror", []*ingress.Location{notMirrored, mirrored, notMirrored}, mirrorLocation},
+		{"two locations with the same mirror source", []*ingress.Location{mirrored, sameSource}, mirrorLocation},
+		{"mirror source without a target", []*ingress.Location{noTarget}, ""},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			result := buildMirrorLocations(testCase.locations)
-			if marked := strings.Count(result, mirrorHeader); marked != testCase.marked {
-				t.Fatalf("expected the header to be set %d time(s), got %d in:\n%s", testCase.marked, marked, result)
+			if result != testCase.expected {
+				t.Fatalf("expected:\n%s\nbut returned:\n%s", testCase.expected, result)
 			}
 		})
 	}
