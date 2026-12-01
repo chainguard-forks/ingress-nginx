@@ -39,6 +39,9 @@ func TestHandleRecoversFromParserPanic(t *testing.T) {
 
 	server, client := net.Pipe()
 	defer client.Close()
+	if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("setting a deadline: %v", err)
+	}
 
 	p := &TCPProxy{}
 	escaped := make(chan any, 1)
@@ -66,9 +69,6 @@ func TestHandleRecoversFromParserPanic(t *testing.T) {
 		t.Fatal("Handle did not call the parser")
 	}
 
-	if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatalf("setting a read deadline: %v", err)
-	}
 	if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Fatalf("reading after Handle returned: got %v, want io.EOF (the connection closed)", err)
 	}
