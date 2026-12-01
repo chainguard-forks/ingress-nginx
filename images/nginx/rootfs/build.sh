@@ -536,6 +536,7 @@ mkdir -p ${OTEL_TEMP_INSTALL}
 
 cd ${BUILD_PATH}/opentelemetry-cpp-contrib-${OPENTELEMETRY_CONTRIB_COMMIT}/instrumentation/nginx
 
+# Replace the module's nginx.cmake, which compiles against a pristine nginx: our patches change struct layouts, so the module needs the headers nginx itself was built from.
 NGINX_SRC_DIR="${BUILD_PATH}/nginx-${NGINX_VERSION}"
 if [ ! -f "${NGINX_SRC_DIR}/objs/ngx_auto_config.h" ] || [ ! -f "${NGINX_SRC_DIR}/objs/Makefile" ]; then
   echo "patched nginx tree not configured: ${NGINX_SRC_DIR}" >&2
@@ -543,7 +544,7 @@ if [ ! -f "${NGINX_SRC_DIR}/objs/ngx_auto_config.h" ] || [ ! -f "${NGINX_SRC_DIR
 fi
 NGINX_INCS=$(awk '/^ALL_INCS *=/{f=1} f{print; if ($0 !~ /\\$/) exit}' "${NGINX_SRC_DIR}/objs/Makefile" \
   | grep -o -- '-I *[^ \\]*' | sed 's/^-I *//' \
-  | while read -r d; do case "$d" in (/*) echo "$d" ;; (*) echo "${NGINX_SRC_DIR}/$d" ;; esac; done)
+  | while read -r d; do case "$d" in (/*) echo "$d" ;; (*) echo "${NGINX_SRC_DIR}/$d" ;; esac; done || true)
 if [ -z "${NGINX_INCS}" ]; then
   echo "could not read ALL_INCS from ${NGINX_SRC_DIR}/objs/Makefile" >&2
   exit 1
@@ -563,7 +564,6 @@ cmake -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_STANDARD=17 \
         -DCMAKE_INSTALL_PREFIX=${OTEL_TEMP_INSTALL} \
         -DBUILD_SHARED_LIBS=ON \
-        -DNGINX_VERSION=${NGINX_VERSION} \
         ..
 cmake --build . -j ${CORES} --target install
 

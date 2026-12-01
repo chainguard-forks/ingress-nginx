@@ -17,6 +17,7 @@ limitations under the License.
 package settings
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/onsi/ginkgo/v2"
@@ -116,5 +117,30 @@ var _ = framework.IngressNginxDescribe("Configure Opentelemetry", func() {
 			func(cfg string) bool {
 				return strings.Contains(cfg, `opentelemetry_operation_name "HTTP $request_method $uri"`)
 			})
+	})
+
+	ginkgo.It("should propagate the trace context to the backend when enabled", func() {
+		config := map[string]string{}
+		config[enableOpentelemetry] = enable
+		config[opentelemetryConfig] = opentelemetryConfigPath
+		f.SetNginxConfigMapData(config)
+
+		host := enableOpentelemetry
+		f.EnsureIngress(framework.NewSingleIngress(host, "/", host, f.Namespace, framework.EchoService, 80, nil))
+
+		f.WaitForNginxConfiguration(
+			func(cfg string) bool {
+				return strings.Contains(cfg, "load_module /etc/nginx/modules/otel_ngx_module.so;") &&
+					strings.Contains(cfg, "server_name "+host) &&
+					strings.Contains(cfg, "opentelemetry_propagate;")
+			})
+
+		// The request carries no trace context, so the header can only come from the module.
+		f.HTTPTestClient().
+			GET("/").
+			WithHeader("Host", host).
+			Expect().
+			Status(http.StatusOK).
+			Body().Match(`traceparent=00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}`)
 	})
 })
