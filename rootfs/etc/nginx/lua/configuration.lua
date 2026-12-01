@@ -266,7 +266,7 @@ local function handle_backends()
 end
 
 function _M.call()
-  if ngx.var.http_x_ingress_nginx_mirror == "1" then
+  if ngx.var.http_x_ingress_nginx_mirror ~= nil then
     ngx.status = ngx.HTTP_FORBIDDEN
     return
   end
