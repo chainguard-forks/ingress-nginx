@@ -69,6 +69,19 @@ describe("Configuration", function()
       assert.same(existing_backends, ngx.shared.configuration_data:get("backends"))
     end)
 
+    it("rejects a request whose mirror header has a value other than 1", function()
+      local existing_backends = cjson.encode(get_backends())
+      ngx.shared.configuration_data:set("backends", existing_backends)
+      ngx.req.get_body_data = function() return "[]" end
+      ngx.var.http_x_ingress_nginx_mirror = "1, 1"
+      ngx.var.request_method = "POST"
+      ngx.var.request_uri = "/configuration/backends"
+
+      assert.has_no.errors(configuration.call)
+      assert.same(ngx.HTTP_FORBIDDEN, ngx.status)
+      assert.same(existing_backends, ngx.shared.configuration_data:get("backends"))
+    end)
+
     context("Request method is neither GET nor POST", function()
       it("sends 'Only POST and GET requests are allowed!' in the response body", function()
         ngx.var.request_method = "PUT"
