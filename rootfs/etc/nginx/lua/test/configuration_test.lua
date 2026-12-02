@@ -160,6 +160,43 @@ describe("Configuration", function()
         assert.same("[]", ngx.shared.configuration_data:get("backends"))
       end)
 
+      it("accepts a backend without endpoints", function()
+        local raw_backends = [[ [{"name":"backend-without-endpoints"}] ]]
+        ngx.req.get_body_data = function() return raw_backends end
+
+        assert.has_no.errors(configuration.call)
+        assert.same(ngx.HTTP_CREATED, ngx.status)
+        assert.same(raw_backends, ngx.shared.configuration_data:get("backends"))
+      end)
+
+      local invalid_endpoints = {
+        { "a number", [[ [{"name":"backend","endpoints":3}] ]] },
+        { "a string", [[ [{"name":"backend","endpoints":"10.0.0.1"}] ]] },
+        { "a list with an entry that is not an object", [[ [{"name":"backend","endpoints":[3]}] ]] },
+        { "an empty object", [[ [{"name":"backend","endpoints":{}}] ]] },
+        { "an object of endpoints",
+          [[ [{"name":"backend","endpoints":{"x":{"address":"10.0.0.1","port":"8080"}}}] ]] },
+        { "a list with an entry without an address",
+          [[ [{"name":"backend","endpoints":[{"port":"8080"}]}] ]] },
+        { "a list with an entry whose address is not a string",
+          [[ [{"name":"backend","endpoints":[{"address":10,"port":"8080"}]}] ]] },
+        { "a list with an entry whose port is not a string",
+          [[ [{"name":"backend","endpoints":[{"address":"10.0.0.1","port":{}}]}] ]] },
+      }
+
+      for _, case in ipairs(invalid_endpoints) do
+        it("rejects a backend whose endpoints are " .. case[1] .. ", keeping the stored backends",
+           function()
+          local existing_backends = cjson.encode(get_backends())
+          ngx.shared.configuration_data:set("backends", existing_backends)
+          ngx.req.get_body_data = function() return case[2] end
+
+          assert.has_no.errors(configuration.call)
+          assert.same(ngx.HTTP_BAD_REQUEST, ngx.status)
+          assert.same(existing_backends, ngx.shared.configuration_data:get("backends"))
+        end)
+      end
+
       it("rejects malformed JSON without overwriting the shared dictionary", function()
         local existing_backends = cjson.encode(get_backends())
         ngx.shared.configuration_data:set("backends", existing_backends)
