@@ -45,6 +45,10 @@ var (
 	tlsMaxMessageLength = 16384
 )
 
+// tlsRecordTypeHandshake is the TLS record content type of a handshake
+// message, such as the ClientHello.
+const tlsRecordTypeHandshake = 0x16
+
 // Get returns the TCPServer to use for a given host.
 func (p *TCPProxy) Get(host string) *TCPServer {
 	if p.ServerList == nil {
@@ -99,15 +103,21 @@ func (p *TCPProxy) Handle(conn net.Conn) {
 		return
 	}
 
-	// otherwise, ReadAtLeast may produce an index out of bounds
-	clientHelloLength := min(int(data[3])<<8+int(data[4]), tlsMaxMessageLength)
+	// Only trust the record length if this is a TLS handshake record.
+	// Anything else (for example plain HTTP sent to the TLS port) would make
+	// us wait for a length read from arbitrary bytes, which may never arrive;
+	// pass what we have to the default backend instead.
+	if data[0] == tlsRecordTypeHandshake {
+		// otherwise, ReadAtLeast may produce an index out of bounds
+		clientHelloLength := min(int(data[3])<<8+int(data[4]), tlsMaxMessageLength)
 
-	bLength, err := io.ReadAtLeast(conn, data[length:], tlsHeaderLength+clientHelloLength-length)
-	if err != nil {
-		klog.V(4).ErrorS(err, fmt.Sprintf("Error reading ClientHello of length %d from the connection", clientHelloLength))
-		return
+		bLength, err := io.ReadAtLeast(conn, data[length:], tlsHeaderLength+clientHelloLength-length)
+		if err != nil {
+			klog.V(4).ErrorS(err, fmt.Sprintf("Error reading ClientHello of length %d from the connection", clientHelloLength))
+			return
+		}
+		length += bLength
 	}
-	length += bLength
 
 	proxy := p.Default
 	hostname, err := getHostname(data)
