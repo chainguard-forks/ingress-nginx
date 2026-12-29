@@ -18,6 +18,7 @@ package tcpproxy
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -126,10 +127,10 @@ func runHandle(t *testing.T, chunks ...[]byte) []byte {
 }
 
 // tlsRecord returns a TLS handshake record whose body is n bytes long.
-func tlsRecord(n int) []byte {
-	rec := make([]byte, tlsHeaderLength+n)
+func tlsRecord(n uint16) []byte {
+	rec := make([]byte, tlsHeaderLength+int(n))
 	rec[0], rec[1], rec[2] = tlsRecordTypeHandshake, 0x03, 0x01
-	rec[3], rec[4] = byte(n>>8), byte(n)
+	binary.BigEndian.PutUint16(rec[3:tlsHeaderLength], n)
 	for i := tlsHeaderLength; i < len(rec); i++ {
 		rec[i] = 0xaa
 	}
@@ -143,13 +144,13 @@ func tlsRecord(n int) []byte {
 func TestHandleReadsWholeClientHello(t *testing.T) {
 	tests := []struct {
 		name   string
-		length int
+		length uint16
 		splits []int // offsets at which to split the record into writes
 	}{
 		{name: "small in one write", length: 300},
 		{name: "small with the header split", length: 300, splits: []int{3, 103}},
 		{name: "post-quantum key share across two segments", length: 1800, splits: []int{1460}},
-		{name: "largest record", length: tlsMaxMessageLength, splits: []int{8000}},
+		{name: "largest record", length: 16384, splits: []int{8000}}, // tlsMaxMessageLength
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
